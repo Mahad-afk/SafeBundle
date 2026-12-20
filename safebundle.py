@@ -301,8 +301,10 @@ def verify_archive(data: bytes, expected_sha256: str | None = None) -> dict[str,
         # Reconstruct the only archive format we issue. This checks the receipt,
         # canonical review schema, ZIP headers, CRCs, metadata and trailing bytes.
         require(hmac.compare_digest(archive(review, digest(review)), data), "archive contents or receipt mismatched")
+    except BundleError:
+        raise
     except (zipfile.BadZipFile, NotImplementedError, RuntimeError, EOFError, OSError,
-            UnicodeError, struct.error, OverflowError) as exc:
+            ValueError, struct.error, OverflowError) as exc:
         raise BundleError("invalid ZIP archive") from exc
     return {"schema_version": 1, "policy": POLICY, "review_sha256": digest(review),
             "review_bytes": len(review), "archive_sha256": actual,

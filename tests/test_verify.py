@@ -66,6 +66,13 @@ class VerificationTests(unittest.TestCase):
         with self.assertRaisesRegex(BundleError, "invalid ZIP archive"):
             verify_archive(bytes(damaged))
 
+    def test_negative_zip_seek_offset_refused(self):
+        # Removing bytes from the local-header region leaves stale offsets in
+        # the central directory. zipfile may raise ValueError rather than BadZipFile.
+        damaged = self.archive[:40] + self.archive[64:]
+        with self.assertRaisesRegex(BundleError, "invalid ZIP archive"):
+            verify_archive(damaged)
+
     def test_compression_and_size_limits_rejected(self):
         with self.assertRaises(BundleError):
             verify_archive(repack([("review.json", REVIEW), ("receipt.json", b"{}")], zipfile.ZIP_DEFLATED))

@@ -117,4 +117,4 @@ GHCR is an explicit main-only workflow dispatch with `publish=true`, after all g
 
 ## Validation
 
-Initial main [CI run](https://github.com/Mahad-afk/SafeBundle/actions/runs/50641519384) passed 25 tests on Python 3.10 and 3.13. The capture/verification slice locally passes 43 tests on Python 3.12.16, Ruff F/E9, compileall and the deterministic synthetic comparator. CI exercises both Python versions, demo/export/verify and Docker/Trivy; check the exact commit's Actions results for container evidence. No production integration, hosted deployment or real-user pilot has been performed.
+Initial main [CI run](https://github.com/Mahad-afk/SafeBundle/actions/runs/50641519384) passed 25 tests on Python 3.10 and 3.13. The capture/verification slice locally passes 44 tests on Python 3.12.16, Ruff F/E9, compileall and the deterministic synthetic comparator. CI exercises both Python versions, demo/export/verify and Docker/Trivy; check the exact commit's Actions results for container evidence. No production integration, hosted deployment or real-user pilot has been performed.
