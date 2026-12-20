@@ -1,6 +1,6 @@
 # SafeBundle
 
-A dependency-free, local research prototype for deliberately structured HTTP-service diagnostics. Share a small, reviewed support bundle rather than raw application logs. It does not discover files, run external commands, connect to services, scan arbitrary text, or send data anywhere.
+A dependency-free, local research prototype for deliberately structured HTTP-service diagnostics. Share a small, reviewed support bundle rather than raw application logs. The CLI does not discover files, execute external commands, connect to services, scan arbitrary text, or send data anywhere. An optional in-process ASGI adapter records bounded protocol metadata only.
 
 ## Run the synthetic demo
 
@@ -11,7 +11,7 @@ python -m unittest discover -s tests -v
 python examples/evaluate.py
 ```
 
-For a manual review, choose a new output path in a private directory:
+For a manual review, choose a new output path in a private directory outside this checkout (the fixture below is synthetic):
 
 ```sh
 python safebundle.py preview examples/synthetic-capture.json --out review.json
@@ -24,6 +24,50 @@ python safebundle.py export review.json --approve APPROVAL_SHA256 --out bundle.z
 ```
 
 The export contains exactly two fixed, relative entries: `review.json` (the approved bytes) and `receipt.json` (their checksum and length). The original capture is not re-opened during export; a changed preview is refused. Each destination must be new. Files are created with owner-only permissions on POSIX, written to a sibling temporary file and published using an atomic no-overwrite hard link on supporting local filesystems. A crash can leave a private temporary file; clean it up in the private output directory. There is no automatic transmission.
+
+## Verify a received bundle
+
+The exporter prints the archive SHA-256. Give the recipient the digest separately through an authenticated channel when appropriate. The recipient checks the ZIP without extracting files:
+
+```sh
+python safebundle.py verify bundle.zip --expect ARCHIVE_SHA256
+```
+
+Without `--expect`, verification checks internal consistency, the allowlisted review schema, and the exact deterministic archive format; it does not establish who created the archive or detect a completely reissued, internally valid archive. With `--expect` it additionally compares the whole archive to the supplied digest. A rejected archive exits 1 and prints no receipt. Extra/duplicate entries, compression, oversize input, changed receipt, trailing bytes and malformed ZIPs are refused. Never open or extract an unverified archive just to inspect it; a successful verification is not an endorsement that its metadata can be shared.
+
+## Integrate an opt-in HTTP capture
+
+Run the independent synthetic demonstration (no HTTP network, external credentials or real records):
+
+```sh
+python examples/asgi_demo.py --out demo-review.json
+```
+
+Inspect the review in a text editor, copy its printed digest, then export and verify as above using the demo path. One simulated cache failure produces a 503, a second request returns 200, and the fault event shares the failed request's alias. Mock secrets in URI/query, headers, and request/response bodies are not collected. This is an in-process ASGI protocol demonstration, not a live service.
+
+In an authorized ASGI app, use an explicit process-local session:
+
+```python
+from capture_http import CaptureSession, record_dependency_failure
+from pathlib import Path
+
+session = CaptureSession("1.0.0", request_limit=20)
+instrumented_app = session.middleware(existing_asgi_app)
+
+# Inside the app's existing exception/timeout handler, before sending a response:
+# record_dependency_failure("cache", timeout=True)
+
+# From an authorized local operator path, after reproducing the incident:
+session.stop()
+# Wait for accepted in-flight requests, or inspect counts in a snapshot.
+approval = session.write_review(
+    Path("/private/new-review.json"),
+    health="degraded",
+    dependencies=[{"name": "cache", "status": "unavailable"}],
+)
+```
+
+The snippet assumes an existing ASGI app and a private writable directory; there is deliberately no remote capture endpoint. Install only for an authorized short troubleshooting window, stop and discard the session afterwards. At most 100 requests are accepted (default 50), with at most five explicitly recorded dependency events per request and up to eight events including lifecycle and failure metadata. Only finished request groups are included in completion order. Counts identify in-flight, capacity-skipped requests and skipped dependency events (counters saturate at 2,147,483,647); after stop, new requests are not recorded or counted. Incomplete response, cancellation, failed send and application exceptions are handled without inventing a status code. The status is an observed successful response-start send, not proof the client received the whole response. Durations use monotonic time and saturate at one hour. No scope fields except type, no content, and no exception text are collected; explicit health and dependency assessments are provided by the operator. Capture is process-local, not a distributed trace; per-worker windows and incomplete coverage must be considered. Health is unknown by default. The app still handles its own errors normally.
 
 ## Capture contract
 
@@ -39,7 +83,7 @@ Input is one explicit UTF-8 JSON file, at most 1 MiB, with schema_version 1. It 
 | level | debug, info, warning, error |
 | optional event fields | status_code (100–599), duration_ms (0–3,600,000), dependency (cache/database/upstream) |
 
-Unknown fields at every projected object are omitted, including their names and all descendant values. The manifest counts omitted fields at the object level, not each descendant and not the number of secrets. Every request identifier is replaced by an alias R0001, R0002, etc. in first-appearance order; no mapping is exported. Aliases only mean equality within one capture, never identity across captures. Invalid required or optional known fields, duplicate JSON keys, unsupported schemas, oversized files and non-regular files fail. POSIX terminal symlinks are refused. Capture order is retained; the tool makes no claims about causality or completeness of traces. The output preview has a separate 2 MiB limit. This is a deliberately narrow capture format, not a general log parser.
+Unknown fields in the general capture objects are omitted, including their names and all descendant values. The optional adapter-only `capture_window` object has exact keys: request_limit, completed_requests, in_flight_requests, skipped_requests, skipped_dependency_events. Its counts are bounded and its request groups must be contiguous and contain start/end events. Unknown window fields are refused, not copied. The manifest counts omitted fields at the object level, not each descendant and not the number of secrets. Every request identifier is replaced by an alias R0001, R0002, etc. in first-appearance order; no mapping is exported. Aliases only mean equality within one capture, never identity across captures. Invalid required or optional known fields, duplicate JSON keys, unsupported schemas, oversized files and non-regular files fail. POSIX terminal symlinks are refused. Capture order is retained; the tool makes no claims about causality or completeness of traces. The output preview has a separate 2 MiB limit. This is a deliberately narrow capture format, not a general log parser.
 
 ## Evidence and privacy limits
 
@@ -47,8 +91,30 @@ The synthetic comparator sends the raw fixture as its baseline and compares the 
 
 The allowlist avoids accidentally carrying common free-text fields, headers, URLs, environment variables, exact timestamps and request IDs into the export. Even allowed fields, order, counts and timing can disclose operational or personal information; a malicious producer can encode information in allowed values. Aliasing is not anonymization. The digest binds the approved bytes, not an identity or signature. It does not authenticate the producer or prove the submitted facts. Inspect every preview under your own information-sharing policy; keep files private, delete them when no longer required, and never treat the archive as automatically safe to share.
 
-See [problem brief](PROBLEM.md) for the research, alternatives and user-access gate. We have not established adoption or validated customer demand. Next: try an explicit structured fixture contract with one authorized backend maintainer; improve the capture adapter based on that workflow, without logging request bodies or indiscriminately collecting files.
+See [problem brief](PROBLEM.md) for the research, alternatives and user-access gate. We have not established adoption or validated customer demand. Next: exercise the opt-in adapter with a consenting maintainer and compare diagnosis and preparation time against their existing process. Do not collect real captures without authorization.
+
+## Container delivery and recovery
+
+Linux Docker, amd64; the digest-pinned multi-stage image has no runtime Python dependencies and runs as UID/GID 10001. Build and exercise the exact image:
+
+```sh
+docker build --platform linux/amd64 --build-arg REVISION="$(git rev-parse HEAD)" -t safebundle:local .
+bash scripts/smoke_container.sh safebundle:local
+```
+
+For actual private files, give UID/GID 10001 read access to the input and write access to a dedicated output directory; do not make sensitive files world-readable or run as root merely to access them. Mount only selected input files read-only, use a private new output directory, and use `--network none --read-only --cap-drop ALL --security-opt no-new-privileges`. The smoke script uses a private temporary filesystem and only the checked synthetic fixture. There is no daemon or public port to deploy; no Compose/reverse proxy or monitoring stack is required for this CLI.
+
+On main, CI runs the same smoke and a critical-vulnerability Trivy gate, then retains the tested image archive, checksum and image ID as a one-day workflow artifact (not a public registry release). For rollback/recovery, download the desired verified main run's `tested-image-SHA` artifact, extract the outer artifact into `image-export/`, set `SHA` to that exact commit and run:
+
+```sh
+(cd image-export && sha256sum -c image.sha256)
+gzip -dc image-export/image.tar.gz | docker load
+test "$(docker image inspect --format '{{.Id}}' "safebundle:$SHA")" = "$(cat image-export/image-id)"
+bash scripts/smoke_container.sh "safebundle:$SHA"
+```
+
+GHCR is an explicit main-only workflow dispatch with `publish=true`, after all gates and artifact checksum/identity checks. Permission to publish is not established for this project; the previous portfolio package was denied. No token belongs in source or CLI capture. Use the tested SHA tag (or digest once actually available), not a mutable latest tag. A critical-only scan does not establish absence of other vulnerabilities.
 
 ## Validation
 
-Local Python 3.12.16: 25 unittest cases pass, including reject-on-failure and no-overwrite paths, symlink/FIFO refusal, exact archive approval, synthetic marker omission and correlation. Ruff F/E9, compileall, and deterministic CLI evaluation pass. CI is configured for Python 3.10 and 3.13; remote results must be verified before declaring a release. This is not deployed or piloted.
+Initial main [CI run](https://github.com/Mahad-afk/SafeBundle/actions/runs/50641519384) passed 25 tests on Python 3.10 and 3.13. The capture/verification slice locally passes 44 tests on Python 3.12.16, Ruff F/E9, compileall and the deterministic synthetic comparator. CI exercises both Python versions, demo/export/verify and Docker/Trivy; check the exact commit's Actions results for container evidence. No production integration, hosted deployment or real-user pilot has been performed.

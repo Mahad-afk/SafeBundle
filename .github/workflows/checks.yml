@@ -1,5 +1,13 @@
 name: SafeBundle checks
-on: [push, pull_request]
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the gated, exact tested image to GHCR (main only)
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -19,5 +27,87 @@ jobs:
       - run: python -m pip install ruff==0.14.14
       - run: ruff check --select F,E9 .
       - run: python -m unittest discover -s tests -v
-      - run: python -m compileall -q safebundle.py examples tests
+      - run: python -m compileall -q safebundle.py capture_http.py examples tests
       - run: python examples/evaluate.py > /tmp/safebundle-evaluation.json && diff -u examples/evaluation.json /tmp/safebundle-evaluation.json
+      - name: Run the synthetic ASGI demo end to end
+        run: |
+          set -euo pipefail
+          temp="$(mktemp -d)"
+          trap 'rm -rf "$temp"' EXIT
+          python examples/asgi_demo.py --out "$temp/review.json"
+          # This fixture is synthetic; automated approval is only for its test path.
+          review_sha="$(sha256sum "$temp/review.json" | cut -d' ' -f1)"
+          python safebundle.py export "$temp/review.json" --approve "$review_sha" --out "$temp/bundle.zip"
+          bundle_sha="$(sha256sum "$temp/bundle.zip" | cut -d' ' -f1)"
+          python safebundle.py verify "$temp/bundle.zip" --expect "$bundle_sha"
+  container-smoke:
+    needs: tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Build pinned image
+        run: docker build --platform linux/amd64 --build-arg "REVISION=$GITHUB_SHA" --tag "safebundle:$GITHUB_SHA" .
+      - name: Exercise the exact image
+        run: bash scripts/smoke_container.sh "safebundle:$GITHUB_SHA"
+      - name: Fail on critical vulnerabilities
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25
+        with:
+          image-ref: safebundle:${{ github.sha }}
+          scan-type: image
+          scanners: vuln
+          severity: CRITICAL
+          exit-code: '1'
+          ignore-unfixed: false
+          vuln-type: os,library
+          format: table
+          version: v0.77.0
+      - name: Export the tested image
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        run: |
+          set -euo pipefail
+          mkdir image-export
+          docker image inspect --format '{{.Id}}' "safebundle:$GITHUB_SHA" > image-export/image-id
+          docker save "safebundle:$GITHUB_SHA" | gzip -1 > image-export/image.tar.gz
+          (cd image-export && sha256sum image.tar.gz > image.sha256)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        with:
+          name: tested-image-${{ github.sha }}
+          path: image-export/
+          retention-days: 1
+          if-no-files-found: error
+  publish:
+    # Explicit opt-in avoids repeated publication attempts when registry authorization is unavailable.
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish
+    needs: container-smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: tested-image-${{ github.sha }}
+          path: image-export
+      - name: Verify and load the tested image
+        run: |
+          set -euo pipefail
+          (cd image-export && sha256sum -c image.sha256)
+          gzip -dc image-export/image.tar.gz | docker load
+          test "$(docker image inspect --format '{{.Id}}' "safebundle:$GITHUB_SHA")" = "$(cat image-export/image-id)"
+      - name: Publish exact tested image
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          set -euo pipefail
+          image="ghcr.io/${OWNER,,}/safebundle:${GITHUB_SHA}"
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          trap 'docker logout ghcr.io >/dev/null' EXIT
+          docker tag "safebundle:${GITHUB_SHA}" "$image"
+          docker push "$image"
+          docker image inspect --format '{{json .RepoDigests}}' "$image"
