@@ -1,0 +1,9 @@
+{
+  "archive_entry_markers_present": 0,
+  "baseline_raw_markers_present": 7,
+  "diagnostic_checks_passed": 6,
+  "diagnostic_checks_total": 6,
+  "fixture": "authored synthetic backend incident",
+  "review_and_export_exact_match": true,
+  "review_markers_present": 0
+}
