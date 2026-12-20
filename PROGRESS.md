@@ -7,3 +7,11 @@
 - Implemented CLI, strict projection and export validation, private atomic no-clobber output, synthetic fixture and comparator, tests, reproducible instructions and two-version CI.
 - Local: Python 3.12.16, 25 tests passed; Ruff F/E9, compileall, synthetic CLI comparator verified. No remote publication/CI yet; no real user, real diagnostics, auto-collection or upload.
 - Next: verify repository creation/branch/CI and integrate only green changes. Then assess a narrowly scoped capture adapter on an authorized backend with actual user review. Do not claim privacy guarantees or release based on synthetic evidence alone.
+
+## 2026-12-20 — bounded ASGI capture, recipient verification and delivery
+
+- Prior slice merged PR #1, main 9ac92bbeacab8be6ef36040266be1a7fac630892; exact main CI https://github.com/Mahad-afk/SafeBundle/actions/runs/50641519384 passed both Python versions.
+- Acceptance: (1) bounded opt-in ASGI capture of HTTP status/lifecycle and explicit dependency errors, complete groups and honest omitted/in-flight counts, no content; (2) strict recipient verification of unchanged approved archive with optional independently trusted digest, zero extraction; (3) end-to-end synthetic 503 and 200 incident demo, regression tests; (4) pinned non-root offline image, smoke and critical scan, checksum/image-ID recovery evidence.
+- Implemented process-local session, explicit error hook, capture window schema and verification CLI; added concurrency, cancellation, capacity, changed receipt and reissued-archive regressions. Documented exact workflow and limitations. No live service, real records, automatic uploads, or user pilot.
+- Local Python 3.12.16: 43 tests pass; Ruff F/E9, compileall, comparator, ASGI capture/export/verify and config syntax checks. Actual Docker/Trivy unavailable locally; CI must prove these. GHCR dispatch deliberately opt-in after previous separate project package denial.
+- Branch feature/http-capture-verification: run PR and main CI, verify exact tested image artifact and gate. Next: pilot only with authorized maintainer, consider optional real service integration based on evidence, retain explicit capture and no remote export endpoint.

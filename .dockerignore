@@ -1,0 +1,5 @@
+# Never send diagnostic captures, reports, Git metadata or local secrets to the build.
+*
+!Dockerfile
+!safebundle.py
+!capture_http.py

@@ -13,6 +13,7 @@ import os
 from pathlib import Path
 import re
 import stat
+import struct
 import sys
 import tempfile
 from typing import Any
@@ -24,6 +25,9 @@ MAX_EVENTS = 1000
 MAX_DEPENDENCIES = 16
 MAX_OMISSIONS = 20000
 MAX_DURATION = 3_600_000
+MAX_ARCHIVE = MAX_REVIEW + 4096
+MAX_CAPTURE_REQUESTS = 100
+MAX_WINDOW_COUNT = 2_147_483_647
 POLICY = "http-service-v1"
 HEALTH = {"ok", "degraded", "unavailable", "unknown"}
 DEPENDENCIES = {"cache", "database", "upstream"}
@@ -147,10 +151,24 @@ def event_fields(event: dict[str, Any], request: str) -> dict[str, Any]:
     return result
 
 
+def capture_window(value: Any, alias_count: int) -> dict[str, int]:
+    """Validate optional bounded capture metadata; never copy arbitrary fields."""
+    window = obj(value, "capture window")
+    keys = {"request_limit", "completed_requests", "in_flight_requests",
+            "skipped_requests", "skipped_dependency_events"}
+    exact_keys(window, keys)
+    limit = integer(window["request_limit"], 1, MAX_CAPTURE_REQUESTS, "request limit")
+    completed = integer(window["completed_requests"], alias_count, alias_count, "completed requests")
+    integer(window["in_flight_requests"], 0, limit - completed, "in-flight requests")
+    for key in ("skipped_requests", "skipped_dependency_events"):
+        integer(window[key], 0, MAX_WINDOW_COUNT, "skipped count")
+    return {key: window[key] for key in keys}
+
+
 def project(raw: Any) -> dict[str, Any]:
     root = obj(raw, "capture")
     integer(root.get("schema_version"), 1, 1, "capture schema")
-    drop = omitted(root, {"schema_version", "service_version", "health", "dependencies", "events"})
+    drop = omitted(root, {"schema_version", "service_version", "health", "dependencies", "events", "capture_window"})
     deps = []
     seen_deps = set()
     for item in array(root.get("dependencies"), MAX_DEPENDENCIES, "dependencies"):
@@ -184,6 +202,8 @@ def project(raw: Any) -> dict[str, Any]:
             "raw_request_ids_retained": False,
         },
     }
+    if "capture_window" in root:
+        review["diagnostics"]["capture_window"] = capture_window(root["capture_window"], len(aliases))
     validate_review(review)
     return review
 
@@ -195,7 +215,7 @@ def validate_review(raw: Any) -> None:
     integer(root["schema_version"], 1, 1, "review schema")
     require(root["policy"] == POLICY, "unsupported review policy")
     diag = obj(root["diagnostics"], "diagnostics")
-    exact_keys(diag, {"service_version", "health", "dependencies", "events"})
+    exact_keys(diag, {"service_version", "health", "dependencies", "events"}, {"capture_window"})
     version(diag["service_version"])
     choice(diag["health"], HEALTH, "health")
     deps = array(diag["dependencies"], MAX_DEPENDENCIES, "dependencies")
@@ -217,6 +237,21 @@ def validate_review(raw: Any) -> None:
             require(request == f"R{len(aliases) + 1:04d}", "noncanonical request alias")
             aliases.add(request)
         event_fields(event, request)
+    if "capture_window" in diag:
+        capture_window(diag["capture_window"], len(aliases))
+        # The optional window contract describes completed, contiguous request
+        # groups, unlike the more general legacy explicit capture format.
+        groups: list[list[dict[str, Any]]] = []
+        for event in events:
+            if not groups or groups[-1][0]["request"] != event["request"]:
+                groups.append([])
+            groups[-1].append(event)
+        require(len(groups) == len(aliases), "noncontiguous capture window requests")
+        for group in groups:
+            kinds = [event["event"] for event in group]
+            require(2 <= len(group) <= 8 and kinds[0] == "request_start" and kinds[-1] == "request_end" and
+                    all(kind in {"dependency_error", "timeout", "internal_error"} for kind in kinds[1:-1]),
+                    "invalid capture window lifecycle")
     m = obj(root["manifest"], "manifest")
     exact_keys(m, {"event_count", "dependency_count", "request_alias_count",
                    "omitted_field_count", "raw_request_ids_retained"})
@@ -246,6 +281,34 @@ def archive(review_bytes: bytes, approval: str) -> bytes:
     return out.getvalue()
 
 
+def verify_archive(data: bytes, expected_sha256: str | None = None) -> dict[str, Any]:
+    """Verify without extraction; optionally bind to a separately trusted digest."""
+    require(len(data) <= MAX_ARCHIVE, "archive exceeds size limit")
+    actual = digest(data)
+    if expected_sha256 is not None:
+        require(isinstance(expected_sha256, str) and SHA.fullmatch(expected_sha256) is not None, "invalid expected archive digest")
+        require(hmac.compare_digest(actual, expected_sha256), "archive digest mismatched")
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as bundle:
+            entries = bundle.infolist()
+            require([entry.filename for entry in entries] == ["review.json", "receipt.json"],
+                    "unexpected archive entries")
+            for entry, limit in zip(entries, (MAX_REVIEW, 1024)):
+                require(entry.compress_type == zipfile.ZIP_STORED and
+                        entry.file_size <= limit and entry.compress_size == entry.file_size and
+                        not entry.flag_bits & 1, "unsupported or oversized archive entry")
+            review = bundle.read(entries[0])
+        # Reconstruct the only archive format we issue. This checks the receipt,
+        # canonical review schema, ZIP headers, CRCs, metadata and trailing bytes.
+        require(hmac.compare_digest(archive(review, digest(review)), data), "archive contents or receipt mismatched")
+    except (zipfile.BadZipFile, NotImplementedError, RuntimeError, EOFError, OSError,
+            UnicodeError, struct.error, OverflowError) as exc:
+        raise BundleError("invalid ZIP archive") from exc
+    return {"schema_version": 1, "policy": POLICY, "review_sha256": digest(review),
+            "review_bytes": len(review), "archive_sha256": actual,
+            "expected_sha256_checked": expected_sha256 is not None}
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -256,6 +319,9 @@ def main(argv: list[str] | None = None) -> int:
     export.add_argument("review", type=Path)
     export.add_argument("--approve", required=True, metavar="SHA256")
     export.add_argument("--out", type=Path, required=True)
+    verify = commands.add_parser("verify", help="verify a received bundle without extracting it")
+    verify.add_argument("bundle", type=Path)
+    verify.add_argument("--expect", metavar="SHA256")
     args = parser.parse_args(argv)
     try:
         if args.command == "preview":
@@ -264,11 +330,14 @@ def main(argv: list[str] | None = None) -> int:
             write_new(args.out, reviewed)
             sys.stdout.buffer.write(reviewed)
             print(f"Review SHA-256: {digest(reviewed)}", file=sys.stderr)
-        else:
+        elif args.command == "export":
             reviewed = read_regular(args.review, MAX_REVIEW)
             bundle = archive(reviewed, args.approve)
             write_new(args.out, bundle)
             print(f"Exported archive SHA-256: {digest(bundle)}")
+        else:
+            receipt = verify_archive(read_regular(args.bundle, MAX_ARCHIVE), args.expect)
+            sys.stdout.buffer.write(canonical(receipt))
     except BundleError as exc:
         print(f"SafeBundle: {exc}", file=sys.stderr)
         return 1
