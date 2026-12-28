@@ -15,3 +15,9 @@
 - Implemented process-local session, explicit error hook, capture window schema and verification CLI; added concurrency, cancellation, capacity, changed receipt and reissued-archive regressions. Documented exact workflow and limitations. No live service, real records, automatic uploads, or user pilot.
 - Local Python 3.12.16: 44 tests pass; Ruff F/E9, compileall, comparator, ASGI capture/export/verify and config syntax checks. Actual Docker/Trivy unavailable locally; CI must prove these. GHCR dispatch deliberately opt-in after previous separate project package denial.
 - Branch feature/http-capture-verification: run PR and main CI, verify exact tested image artifact and gate. Next: pilot only with authorized maintainer, consider optional real service integration based on evidence, retain explicit capture and no remote export endpoint.
+
+## 2026-12-28 — response trailers and localhost integration
+
+Main b116eb1 passed 44 unit tests and the checked-in comparator. A loopback Uvicorn 0.52.1 service on Python 3.12.16 received two synthetic POSTs (503 and 200). The review recorded both completed requests with zero skipped, omitted the fixture URI and fake markers, and the exported archive passed verification against its independently computed SHA-256. This exercise used synthetic records on localhost.
+
+Added ASGI trailer completion tracking. A missing, partial, or failed final trailer send after a 200 response keeps the final event at warning. A successful final trailer send restores normal completion. Three regression cases failed on the baseline; the updated suite passed all 46 tests, compileall and the deterministic fixture comparison locally.
