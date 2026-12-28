@@ -123,6 +123,44 @@ class CaptureTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("status_code", events[-1])
         self.assertFalse(record_dependency_failure("cache"))
 
+    async def test_announced_trailers_require_a_successful_final_send(self):
+        start = {"type": "http.response.start", "status": 200, "trailers": True}
+        body = {"type": "http.response.body", "body": b"FAKE_BODY"}
+        partial = {"type": "http.response.trailers", "more_trailers": True,
+                   "headers": [(b"x-private", b"FAKE_TRAILER")]}
+        final = {"type": "http.response.trailers", "headers": [(b"x-private", b"FAKE_FINAL")]}
+        for trailing, expected in (([], "warning"), ([partial], "warning"),
+                                   ([partial, final], "info")):
+            with self.subTest(trailing=trailing):
+                session = CaptureSession("1.0.0")
+                sent = [start, body, *trailing]
+
+                async def app(scope, receive, send):
+                    for message in sent:
+                        await send(message)
+
+                self.assertEqual(await call(session.middleware(app)), sent)
+                review = session.review()
+                self.assertNotIn(b"FAKE_", review)
+                self.assertEqual(decode(review)["diagnostics"]["events"][-1]["level"], expected)
+
+    async def test_app_handles_failed_final_trailer_send(self):
+        session = CaptureSession("1.0.0")
+
+        async def transport(message):
+            if message["type"] == "http.response.trailers":
+                raise OSError("disconnected")
+
+        async def app(scope, receive, send):
+            await send({"type": "http.response.start", "status": 200, "trailers": True})
+            await send({"type": "http.response.body", "body": b""})
+            with self.assertRaises(OSError):
+                await send({"type": "http.response.trailers", "headers": []})
+
+        await call(session.middleware(app), send=transport)
+        end = decode(session.review())["diagnostics"]["events"][-1]
+        self.assertEqual((end["status_code"], end["level"]), (200, "warning"))
+
     async def test_failed_send_not_counted_as_sent_status(self):
         session = CaptureSession("1.0.0")
 

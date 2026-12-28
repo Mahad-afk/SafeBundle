@@ -95,7 +95,7 @@ class CaptureSession:
             )
             return True
 
-    def _end(self, request: _Request, status: int | None, body_complete: bool,
+    def _end(self, request: _Request, status: int | None, response_complete: bool,
              raised: bool) -> None:
         duration = min(MAX_DURATION, max(0, (monotonic_ns() - request.started) // 1_000_000))
         with self._lock:
@@ -107,7 +107,7 @@ class CaptureSession:
                 events.append({"request_id": identifier, "event": "internal_error", "level": "error"})
             end = {"request_id": identifier, "event": "request_end",
                    "level": "error" if raised or (status is not None and status >= 500)
-                   else "warning" if not body_complete or status is None else "info",
+                   else "warning" if not response_complete or status is None else "info",
                    "duration_ms": duration}
             if status is not None:
                 end["status_code"] = status
@@ -122,10 +122,11 @@ class CaptureSession:
             token = _active.set((self, request) if request is not None else None)
             status = None
             body_complete = False
+            trailers_pending = False
             raised = False
 
             async def observed_send(message):
-                nonlocal status, body_complete
+                nonlocal status, body_complete, trailers_pending
                 # Only count protocol fields after the underlying send succeeds.
                 await send(message)
                 kind = message.get("type")
@@ -133,8 +134,11 @@ class CaptureSession:
                     candidate = message.get("status")
                     if type(candidate) is int and 100 <= candidate <= 599:
                         status = candidate
+                        trailers_pending = message.get("trailers", False)
                 elif kind == "http.response.body" and not message.get("more_body", False):
                     body_complete = True
+                elif kind == "http.response.trailers" and body_complete and not message.get("more_trailers", False):
+                    trailers_pending = False
 
             try:
                 await app(scope, receive, observed_send if request is not None else send)
@@ -144,7 +148,7 @@ class CaptureSession:
             finally:
                 _active.reset(token)
                 if request is not None:
-                    self._end(request, status, body_complete, raised)
+                    self._end(request, status, body_complete and not trailers_pending, raised)
 
         return wrapped
 
