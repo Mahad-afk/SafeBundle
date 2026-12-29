@@ -18,6 +18,7 @@ jobs:
       - run: python examples/evaluate.py
   browser:
     strategy:
+      fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
@@ -33,18 +34,9 @@ jobs:
       - run: ruff check --select F,E9 web_app.py web_tests
       - run: python -m unittest discover -s web_tests -v
       - run: node --version
-      - run: npm install --no-audit --no-fund
+      - run: npm ci --no-audit --no-fund
         working-directory: frontend
       - run: npm audit --audit-level=critical
-        working-directory: frontend
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: frontend-lock-${{ matrix.os }}
-          path: frontend/package-lock.json
-          if-no-files-found: error
-      - if: runner.os == 'Linux'
-        name: Record generated lock for review
-        run: node -e "console.log('SAFE_LOCK_JSON:'+JSON.stringify(require('./package-lock.json')))"
         working-directory: frontend
       - run: npm run build
         working-directory: frontend

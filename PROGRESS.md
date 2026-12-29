@@ -30,3 +30,5 @@ Added ASGI trailer completion tracking. A missing, partial, or failed final trai
 - Local git clone and npm registry lookup failed DNS; no local checkout/dependency resolution or browser test. Exact-head CI and generated dependency lock are required before merge. No release, hosting or pilot claimed.
 
 - First branch CI: Windows core and Linux API 5/5 passed; Linux npm audit reported zero vulnerabilities. TypeScript 7 rejected the untyped CSS side-effect import (TS2882); added Vite client type declarations and moved lock evidence ahead of the build. Recheck latest head before integration.
+
+- Follow-up branch 39b84cb: Linux built Chromium workflow passed (push run 52453602069, job 162265364498); Windows core 46 cases, 2 POSIX-only skipped, evaluator 6/6 and zero retained markers passed on prior exact head, and Windows API 5/5 passed. Generated npm lock has 71 package entries including root; checked direct versions, registry origins, integrity fields and Windows bindings. Check in lock and switch to npm ci; final exact-head checks still required.
