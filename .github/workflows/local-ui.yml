@@ -1,0 +1,51 @@
+name: Local UI and Windows portability
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  windows-core:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.13'
+      - run: python -c "from pathlib import Path; assert all(b'\r' not in p.read_bytes() for p in Path('examples').glob('*.json'))"
+      - run: python -m unittest discover -s tests -v
+      - run: python examples/evaluate.py
+  browser:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.13'
+      - run: python -m pip install -r requirements-web-test.txt ruff==0.14.14
+      - run: ruff check --select F,E9 web_app.py web_tests
+      - run: python -m unittest discover -s web_tests -v
+      - run: node --version
+      - run: npm install --no-audit --no-fund
+        working-directory: frontend
+      - run: npm audit --audit-level=critical
+        working-directory: frontend
+      - run: npm run build
+        working-directory: frontend
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: frontend-lock-${{ matrix.os }}
+          path: frontend/package-lock.json
+          if-no-files-found: error
+      - if: runner.os == 'Linux'
+        run: python -m playwright install --with-deps chromium
+      - if: runner.os == 'Windows'
+        run: python -m playwright install chromium
+      - run: python web_tests/browser_flow.py

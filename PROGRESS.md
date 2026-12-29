@@ -21,3 +21,10 @@
 Main b116eb1 passed 44 unit tests and the checked-in comparator. A loopback Uvicorn 0.52.1 service on Python 3.12.16 received two synthetic POSTs (503 and 200). The review recorded both completed requests with zero skipped, omitted the fixture URI and fake markers, and the exported archive passed verification against its independently computed SHA-256. This exercise used synthetic records on localhost.
 
 Added ASGI trailer completion tracking. A missing, partial, or failed final trailer send after a 200 response keeps the final event at warning. A successful final trailer send restores normal completion. Three regression cases failed on the baseline; the updated suite passed all 46 tests, compileall and the deterministic fixture comparison locally.
+
+## 2026-12-29 — local React review and Windows fixture portability
+
+- Rechecked main df947fb; main CI 52329513339 passed Python 3.10/3.13 and CLI container smoke/critical scan; publication was skipped by design. No open PRs.
+- Acceptance: (1) demo/upload returns exact CLI review, bounded bytes, no raw markers or external network; (2) explicit digest-bound ZIP export and no-extraction verification, changed bytes rejected; (3) accessible React timeline and approval reset, browser end-to-end on Windows/Linux; (4) LF fixture attributes, binary Windows file reads and Windows core/evaluator gate.
+- Implemented separate localhost FastAPI adapter, React TypeScript review UI, API and Chromium regression suites and Windows CI. Core CLI and container gates remain intact.
+- Local git clone and npm registry lookup failed DNS; no local checkout/dependency resolution or browser test. Exact-head CI and generated dependency lock are required before merge. No release, hosting or pilot claimed.

@@ -118,3 +118,23 @@ GHCR is an explicit main-only workflow dispatch with `publish=true`, after all g
 ## Validation
 
 Initial main [CI run](https://github.com/Mahad-afk/SafeBundle/actions/runs/50641519384) passed 25 tests on Python 3.10 and 3.13. The capture/verification slice locally passes 44 tests on Python 3.12.16, Ruff F/E9, compileall and the deterministic synthetic comparator. CI exercises both Python versions, demo/export/verify and Docker/Trivy; check the exact commit's Actions results for container evidence. No production integration, hosted deployment or real-user pilot has been performed.
+
+## Optional local React review UI
+
+This new interface uses the same Python projection, canonical review, digest approval and ZIP verification as the CLI. The CLI and its offline Docker image remain dependency-free; the UI adds separate dependencies. From the repository root in PowerShell, with Python 3.10+ and Node 22.12+ (or a supported newer LTS):
+
+```powershell
+py -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements-web.txt
+Set-Location frontend
+npm install
+npm run build
+Set-Location ..
+.\.venv\Scripts\python.exe web_app.py
+```
+
+Open http://127.0.0.1:8765 only. Use the demo, or choose a structured JSON file, inspect every projected field and the digest, explicitly approve the exact review, download the ZIP, then verify it (optionally with a trusted digest). Selecting a new capture clears approval. The server processes bounded raw bytes in memory, has no capture/session database or uploads to external services, disables access logs and docs, serves built assets on the same origin, rejects foreign Host/Origin and cross-site API requests, and has a restrictive CSP. Do not expose this local-only server through a proxy or public host. Local processes, browser extensions, OS paging, and retained downloads are outside this threat model. Closing the tab is not guaranteed secure memory erasure. The digest proves byte equality, not identity or whether the user actually inspected a review.
+
+Git attributes force LF for canonical JSON fixtures on Windows. Existing worktrees with local changes should preserve those changes before refreshing fixture files from Git. No automatic overwrite or normalization of arbitrary user captures is performed.
+
+Direct UI dependencies are pinned; registry DNS was unavailable in the editing environment, so a checked-in resolved frontend lock is still required before calling this release reproducible. The separate CI workflow installs dependencies, uploads the generated lock, runs the API tests and built Chromium workflow on Linux and Windows, and checks Windows core fixtures. Browser and Windows results are pending until the exact PR run is inspected. The UI is not packaged in the existing CLI Docker image.
