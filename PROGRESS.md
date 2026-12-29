@@ -28,3 +28,5 @@ Added ASGI trailer completion tracking. A missing, partial, or failed final trai
 - Acceptance: (1) demo/upload returns exact CLI review, bounded bytes, no raw markers or external network; (2) explicit digest-bound ZIP export and no-extraction verification, changed bytes rejected; (3) accessible React timeline and approval reset, browser end-to-end on Windows/Linux; (4) LF fixture attributes, binary Windows file reads and Windows core/evaluator gate.
 - Implemented separate localhost FastAPI adapter, React TypeScript review UI, API and Chromium regression suites and Windows CI. Core CLI and container gates remain intact.
 - Local git clone and npm registry lookup failed DNS; no local checkout/dependency resolution or browser test. Exact-head CI and generated dependency lock are required before merge. No release, hosting or pilot claimed.
+
+- First branch CI: Windows core and Linux API 5/5 passed; Linux npm audit reported zero vulnerabilities. TypeScript 7 rejected the untyped CSS side-effect import (TS2882); added Vite client type declarations and moved lock evidence ahead of the build. Recheck latest head before integration.

@@ -30,7 +30,7 @@ def main():
             page = browser.new_page(accept_downloads=True, viewport={"width": 390, "height": 844})
             external = []
             errors = []
-            page.on("request", lambda r: external.append(r.url) if not r.url.startswith(URL + "/") else None)
+            page.on("request", lambda r: external.append(r.url) if not r.url.startswith((URL + "/", "blob:" + URL + "/")) else None)
             page.on("pageerror", lambda e: errors.append(str(e)))
             page.goto(URL)
             page.get_by_role("button", name="Load synthetic demo").click()
