@@ -109,7 +109,7 @@ def digest(data: bytes) -> str:
 def read_regular(path: Path, maximum: int) -> bytes:
     # Explicit path only. Reject terminal symlinks and non-regular files on POSIX;
     # O_NONBLOCK prevents hanging while opening a named pipe.
-    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
     fd = os.open(path, flags)
     with os.fdopen(fd, "rb") as stream:
         meta = os.fstat(stream.fileno())
