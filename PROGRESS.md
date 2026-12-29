@@ -32,3 +32,9 @@ Added ASGI trailer completion tracking. A missing, partial, or failed final trai
 - First branch CI: Windows core and Linux API 5/5 passed; Linux npm audit reported zero vulnerabilities. TypeScript 7 rejected the untyped CSS side-effect import (TS2882); added Vite client type declarations and moved lock evidence ahead of the build. Recheck latest head before integration.
 
 - Follow-up branch 39b84cb: Linux built Chromium workflow passed (push run 52453602069, job 162265364498); Windows core 46 cases, 2 POSIX-only skipped, evaluator 6/6 and zero retained markers passed on prior exact head, and Windows API 5/5 passed. Generated npm lock has 71 package entries including root; checked direct versions, registry origins, integrity fields and Windows bindings. Check in lock and switch to npm ci; final exact-head checks still required.
+
+## 2026-12-29 — post-merge verification and local request bounds
+
+- Rechecked exact main d11cc059: [core and container CI](https://github.com/Mahad-afk/SafeBundle/actions/runs/52453996194) and [Windows/Linux UI CI](https://github.com/Mahad-afk/SafeBundle/actions/runs/52453996149) both passed; GHCR dispatch skipped intentionally. No competing open PRs or issues.
+- Acceptance: reject ambiguous security-sensitive headers; cancel stalled body reads within a total deadline without partial output; maintain existing byte-identical preview/export/verify and browser behavior while moving bounded CPU work off the async event loop.
+- Added three API regressions and request-body deadline, duplicate header rejection, worker-thread projection/export/verification. Local git clone failed DNS; exact-head CI is required before merge. No registry publication, web container, deployment or pilot claimed.

@@ -1,10 +1,12 @@
 """Same-origin local UI; the CLI core remains the only projection/export engine."""
+import asyncio
 from pathlib import Path
 import uvicorn
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, Response, FileResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.requests import ClientDisconnect
+from starlette.concurrency import run_in_threadpool
 
 from safebundle import (BundleError, MAX_INPUT, MAX_REVIEW, MAX_ARCHIVE,
                         archive, canonical, decode, digest, project, verify_archive,
@@ -14,6 +16,15 @@ ROOT = Path(__file__).resolve().parent
 HOST = "127.0.0.1:8765"
 ORIGIN = "http://" + HOST
 DIST = ROOT / "frontend/dist"
+BODY_TIMEOUT_SECONDS = 10
+SINGLETON_HEADERS = ("host", "origin", "sec-fetch-site", "x-safebundle",
+                     "content-type", "content-encoding", "content-length",
+                     "x-review-sha256", "x-expected-sha256")
+
+
+class BodyTimeout(BundleError):
+    """The entire request body must arrive within the local deadline."""
+
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 
 
@@ -22,7 +33,9 @@ async def local_boundary(request: Request, call_next):
     # Reject rebinding and browser cross-origin access. No CORS middleware.
     host = request.headers.get("host")
     origin = request.headers.get("origin")
-    if host != HOST or (origin is not None and origin != ORIGIN):
+    if any(len(request.headers.getlist(name)) > 1 for name in SINGLETON_HEADERS):
+        response = JSONResponse({"error": "Ambiguous request headers"}, status_code=400)
+    elif host != HOST or (origin is not None and origin != ORIGIN):
         response = JSONResponse({"error": "Local origin required"}, status_code=403)
     elif request.method not in ("GET", "HEAD", "POST"):
         response = JSONResponse({"error": "Unsupported method"}, status_code=405)
@@ -55,15 +68,24 @@ async def bounded_body(request: Request, limit: int, media: str) -> bytes:
     if length is not None and (not length.isascii() or not length.isdecimal()
                                or len(length) > 12 or int(length) > limit):
         raise BundleError("Input exceeds size limit")
-    data = bytearray()
-    async for chunk in request.stream():
-        if len(chunk) > limit - len(data):
-            raise BundleError("Input exceeds size limit")
-        data.extend(chunk)
-    return bytes(data)
+    async def collect():
+        data = bytearray()
+        async for chunk in request.stream():
+            if len(chunk) > limit - len(data):
+                raise BundleError("Input exceeds size limit")
+            data.extend(chunk)
+        return bytes(data)
+
+    try:
+        return await asyncio.wait_for(collect(), timeout=BODY_TIMEOUT_SECONDS)
+    except asyncio.TimeoutError:
+        raise BodyTimeout("Request body deadline exceeded") from None
 
 
 def failure(exc: Exception):
+    if isinstance(exc, BodyTimeout):
+        return JSONResponse({"error": "Request body deadline exceeded"}, status_code=408,
+                            headers={"Connection": "close"})
     return JSONResponse({"error": str(exc) if isinstance(exc, BundleError)
                          else "Input interrupted or unavailable"}, status_code=400)
 
@@ -85,7 +107,8 @@ def demo():
 @app.post("/api/preview")
 async def make_preview(request: Request):
     try:
-        return preview(await bounded_body(request, MAX_INPUT, "application/json"))
+        raw = await bounded_body(request, MAX_INPUT, "application/json")
+        return await run_in_threadpool(preview, raw)
     except (BundleError, ClientDisconnect) as exc:
         return failure(exc)
 
@@ -95,7 +118,7 @@ async def export(request: Request):
     try:
         approved = request.headers.get("x-review-sha256", "")
         reviewed = await bounded_body(request, MAX_REVIEW, "application/json")
-        bundle = archive(reviewed, approved)
+        bundle = await run_in_threadpool(archive, reviewed, approved)
         return Response(bundle, media_type="application/zip", headers={
             "Content-Disposition": 'attachment; filename="safebundle.zip"',
             "X-Archive-SHA256": digest(bundle)})
@@ -108,7 +131,7 @@ async def verify(request: Request):
     try:
         expected = request.headers.get("x-expected-sha256")
         bundle = await bounded_body(request, MAX_ARCHIVE, "application/zip")
-        return verify_archive(bundle, expected)
+        return await run_in_threadpool(verify_archive, bundle, expected)
     except (BundleError, ClientDisconnect) as exc:
         return failure(exc)
 
