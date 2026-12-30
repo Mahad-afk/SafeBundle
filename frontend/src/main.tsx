@@ -7,6 +7,11 @@ type Review = {policy:string; diagnostics:{service_version:string; health:string
 type Preview = {review_text:string; review_sha256:string};
 type Receipt = {archive_sha256:string; review_sha256:string; review_bytes:number; expected_sha256_checked:boolean};
 const MAX_INPUT=1024*1024, MAX_ARCHIVE=2*MAX_INPUT+4096;
+async function sha256(bytes:BufferSource):Promise<string> {
+  if(!window.crypto?.subtle) throw new Error("Local browser digest checking is unavailable");
+  const hash=await window.crypto.subtle.digest("SHA-256",bytes);
+  return Array.from(new Uint8Array(hash),byte=>byte.toString(16).padStart(2,"0")).join("");
+}
 async function api(path:string, init:RequestInit={}):Promise<Response> {
   const headers=new Headers(init.headers);
   headers.set("X-SafeBundle","1");
@@ -33,7 +38,12 @@ function App(){
     try {
       if(file && file.size>MAX_INPUT) throw new Error("Capture exceeds 1 MiB");
       const res=file?await api("preview",{method:"POST",headers:{"Content-Type":"application/json"},body:file}):await api("demo");
-      setPreview(await res.json() as Preview);
+      const candidate=await res.json() as Preview;
+      if(typeof candidate.review_text!=="string" ||
+         await sha256(new TextEncoder().encode(candidate.review_text))!==candidate.review_sha256)
+        throw new Error("Review digest mismatch; approval is unavailable");
+      try {JSON.parse(candidate.review_text);} catch {throw new Error("Invalid local review response");}
+      setPreview(candidate);
     }catch(e){setError(e instanceof Error?e.message:"Preview failed");}
     finally{setBusy(false);}
   }
@@ -47,8 +57,10 @@ function App(){
     try{
       const res=await api("export",{method:"POST",headers:{"Content-Type":"application/json","X-Review-SHA256":preview.review_sha256},body:preview.review_text});
       const sha=res.headers.get("X-Archive-SHA256");
-      if(!sha) throw new Error("Missing archive digest");
-      const url=URL.createObjectURL(await res.blob());
+      const blob=await res.blob();
+      if(blob.size>MAX_ARCHIVE || !sha || await sha256(await blob.arrayBuffer())!==sha)
+        throw new Error("Archive digest or size mismatch; download refused");
+      const url=URL.createObjectURL(blob);
       const a=document.createElement("a");a.href=url;a.download="safebundle.zip";a.click();
       window.setTimeout(()=>URL.revokeObjectURL(url),1000);
       setArchiveSha(sha);
@@ -59,13 +71,18 @@ function App(){
     if(!verifyFile||busy)return;
     setBusy(true);setReceipt(null);setError("");
     const file=verifyFile;
-    setVerifyFile(null);
     try{
       if(file.size>MAX_ARCHIVE)throw new Error("Archive exceeds size limit");
       const headers:Record<string,string>={"Content-Type":"application/zip"};
       if(expected.trim())headers["X-Expected-SHA256"]=expected.trim();
       const res=await api("verify",{method:"POST",headers,body:file});
-      setReceipt(await res.json() as Receipt);
+      const result=await res.json() as Receipt;
+      if(await sha256(await file.arrayBuffer())!==result.archive_sha256 ||
+         result.expected_sha256_checked!==Boolean(expected.trim()) ||
+         (expected.trim()!=="" && result.archive_sha256!==expected.trim()))
+        throw new Error("Verification receipt does not match the selected archive");
+      setReceipt(result);
+      setVerifyFile(null);
     }catch(e){setError(e instanceof Error?e.message:"Verification failed");}
     finally{setBusy(false);}
   }
@@ -97,7 +114,8 @@ function App(){
       <label>Choose ZIP archive<input type="file" accept=".zip,application/zip" disabled={busy} onChange={e=>{setReceipt(null);setVerifyFile(e.target.files?.[0]??null);e.target.value="";}}/></label>
       {verifyFile&&<p>Archive selected ({verifyFile.size} bytes).</p>}
       <label>Expected archive SHA-256 (optional)<input type="text" autoComplete="off" spellCheck={false} value={expected} disabled={busy} maxLength={64} onChange={e=>{setExpected(e.target.value);setReceipt(null);}}/></label>
-      <button disabled={!verifyFile||busy} onClick={()=>void verify()}>Verify archive</button>
+      <div className="actions"><button disabled={!verifyFile||busy} onClick={()=>void verify()}>Verify archive</button>
+      <button className="secondary" disabled={busy} onClick={()=>{setVerifyFile(null);setReceipt(null);setExpected("");setError("");}}>Clear verification</button></div>
       {receipt&&<div role="status"><h3>Archive verified</h3><p>{receipt.expected_sha256_checked?"Trusted digest matched.":"Internal consistency only; no trusted digest supplied."}</p><code className="digest">{receipt.archive_sha256}</code><p>Review bytes: {receipt.review_bytes}</p></div>}
     </section><footer>Local only · Clear the review and close the tab when finished. Downloads remain on your device.</footer>
   </main>;
