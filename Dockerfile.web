@@ -1,0 +1,29 @@
+# Separate local UI image; the dependency-free CLI image is unchanged.
+ARG PYTHON_IMAGE=python:3.12-slim@sha256:d348349087e79cfc52b4a3eda389c62ff9cee8f71f01cafb9e0f4e3e7eb70c14
+FROM node:22-bookworm-slim AS frontend
+WORKDIR /build
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY frontend/index.html frontend/tsconfig.json ./
+COPY frontend/src ./src
+RUN npm run build
+
+FROM ${PYTHON_IMAGE} AS dependencies
+WORKDIR /build
+COPY requirements-web.txt ./
+RUN python -m pip install --disable-pip-version-check --no-cache-dir --prefix=/install -r requirements-web.txt
+
+FROM ${PYTHON_IMAGE} AS runtime
+ARG REVISION=unknown
+LABEL org.opencontainers.image.source="https://github.com/Mahad-afk/SafeBundle" \
+      org.opencontainers.image.revision="${REVISION}"
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+RUN groupadd --gid 10001 app && useradd --uid 10001 --gid 10001 --no-create-home app
+WORKDIR /app
+COPY --from=dependencies /install /usr/local
+COPY --from=frontend /build/dist ./frontend/dist
+COPY safebundle.py web_app.py ./
+COPY examples/synthetic-capture.json ./examples/synthetic-capture.json
+USER 10001:10001
+# Retain the existing 127.0.0.1 binding. No public port or proxy mode.
+ENTRYPOINT ["python", "/app/web_app.py"]
