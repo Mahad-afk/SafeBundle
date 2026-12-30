@@ -45,3 +45,34 @@ jobs:
       - if: runner.os == 'Windows'
         run: python -m playwright install chromium
       - run: python web_tests/browser_flow.py
+
+  web-container:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.13'
+      - run: python -m pip install -r requirements-web-test.txt ruff==0.14.14
+      - run: ruff check --select F,E9 scripts/smoke_web_http.py
+      - run: bash -n scripts/smoke_web_container.sh
+      - run: python -m playwright install --with-deps chromium
+      - name: Build separate local UI image
+        run: docker build --platform linux/amd64 -f Dockerfile.web --build-arg REVISION=${{ github.sha }} -t safebundle-web:${{ github.sha }} .
+      - name: Verify packaged app, loopback boundary and browser workflow
+        run: bash scripts/smoke_web_container.sh safebundle-web:${{ github.sha }} --browser
+      - name: Fail on critical vulnerabilities
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25
+        with:
+          image-ref: safebundle-web:${{ github.sha }}
+          scan-type: image
+          scanners: vuln
+          severity: CRITICAL
+          exit-code: '1'
+          ignore-unfixed: false
+          vuln-type: os,library
+          format: table
+          version: v0.77.0

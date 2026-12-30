@@ -1,0 +1,17 @@
+# Allow only the UI source, dependency manifests and authored demo.
+*
+!Dockerfile.web
+!safebundle.py
+!web_app.py
+!requirements-web.txt
+!frontend/
+frontend/*
+!frontend/package.json
+!frontend/package-lock.json
+!frontend/index.html
+!frontend/tsconfig.json
+!frontend/src/
+!frontend/src/**
+!examples/
+examples/*
+!examples/synthetic-capture.json

@@ -1,4 +1,5 @@
 """Actual built React UI over loopback, synthetic fixtures only."""
+import argparse
 from pathlib import Path
 import hashlib
 import subprocess
@@ -11,8 +12,8 @@ from playwright.sync_api import sync_playwright, expect
 ROOT = Path(__file__).resolve().parents[1]
 URL = "http://127.0.0.1:8765"
 
-def main():
-    proc = subprocess.Popen([sys.executable, "web_app.py"], cwd=ROOT)
+def main(existing_server=False):
+    proc = None if existing_server else subprocess.Popen([sys.executable, "web_app.py"], cwd=ROOT)
     try:
         for _ in range(100):
             try:
@@ -20,7 +21,7 @@ def main():
                     if response.status == 200:
                         break
             except OSError:
-                if proc.poll() is not None:
+                if proc is not None and proc.poll() is not None:
                     raise RuntimeError("Local server exited")
                 time.sleep(.2)
         else:
@@ -123,8 +124,11 @@ def main():
             assert not errors, errors
             browser.close()
     finally:
-        proc.terminate()
-        proc.wait(timeout=10)
+        if proc is not None:
+            proc.terminate()
+            proc.wait(timeout=10)
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--existing-server", action="store_true", help="test an already started synthetic loopback server")
+    main(parser.parse_args().existing_server)

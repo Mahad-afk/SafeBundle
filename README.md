@@ -144,3 +144,17 @@ Direct UI dependencies and the resolved npm dependency graph are pinned. The loc
 The UI rejects duplicate security-sensitive request headers, in addition to its loopback and same-origin checks. Preview, export and verify enforce a 10-second total body-read deadline, including chunked requests; a stalled body returns HTTP 408 and closes the connection without producing a partial review or archive. The bounded projection, export and verification operations run in worker threads rather than synchronously blocking the async server loop. This does not make the service safe to expose publicly, nor does the body deadline bound header parsing or all CPU work.
 
 The browser uses Web Crypto on loopback to compute SHA-256 over the received review and ZIP bytes before enabling approval or starting a download. It also checks the verification receipt against the selected archive and whether a trusted digest was supplied. A mismatch fails closed; these redundant consistency checks do not authenticate a compromised local service or prove the content is safe. Failed archive verification retains the selected file for a corrected digest retry; successful verification releases it, and **Clear verification** removes the selection, expected digest and receipt. The browser tests inject mismatched responses to exercise these failure paths.
+
+## Separate local UI image (native Linux)
+
+The optional web image includes the compiled React assets and existing FastAPI runtime; the offline CLI image is unchanged. It accepts no build-time diagnostic files except the authored demo fixture. Build on native Linux with Docker:
+
+```sh
+docker build --platform linux/amd64 -f Dockerfile.web -t safebundle-web:local .
+docker run --rm --network host --read-only --cap-drop ALL \
+  --security-opt no-new-privileges --pids-limit 128 --memory 256m safebundle-web:local
+```
+
+Visit http://127.0.0.1:8765. The service retains its hard-coded loopback binding; no port publication, proxy configuration, or external bind is supported. Host networking is intentional to reach the container's unchanged loopback listener from the Linux host browser. It is **not network isolation**: the process shares the host network namespace. Do not use it on a shared/untrusted host or treat it as a network sandbox. For Windows, use the PowerShell native instructions above; Docker Desktop host networking is not validated.
+
+CI builds this separate image, checks non-root UID/GID 10001 and read-only root filesystem, asserts the actual listening address, runs synthetic review/export/verify and the Chromium workflow against it, then scans for critical OS/library vulnerabilities. Test locally on native Linux with `bash scripts/smoke_web_container.sh safebundle-web:local`; add `--browser` after installing the web test requirements and Chromium. The test refuses an already occupied port. The runtime contains no Node toolchain or raw user captures. The Node build-stage tag is mutable and Python transitive web requirements are not hash-locked, so identical rebuilds are not promised. No web registry publication or deployment is part of this change. Stop the container and rebuild an earlier verified revision to roll back; no server-side user state migration is required.
