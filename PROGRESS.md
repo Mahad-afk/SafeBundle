@@ -51,3 +51,9 @@ Added ASGI trailer completion tracking. A missing, partial, or failed final trai
 - PR #6 merged as 5f94bd9e after exact-head Windows/Linux browser CI 52567744935 and core/container CI 52567744934 passed; no requested reviews or review threads. Post-merge CI 52683469640/52683469646 was still running at the start of this slice.
 - Acceptance: keep the existing local-only bind and CLI image, package built assets and web runtime with no private build context, run the full synthetic HTTP and Chromium workflow in a non-root read-only container, and fail on critical vulnerabilities.
 - Added separate image and Dockerfile-specific input allowlist, loopback smoke, reusable browser test and CI gate. Native Linux host networking is deliberately not network isolation; Windows native setup remains supported. Local git checkout failed DNS and Docker is not installed; image and browser execution must be verified on exact-head CI before integration. No package push, public deployment or pilot.
+
+## 2026-12-30 — web smoke preconditions
+
+- On the PR #7 baseline, a failed socket inspection still reached Docker, and optimized Python silently removed HTTP assertions. Both regressions failed locally before the changes.
+- Abort if the port cannot be inspected or Python disables assertions. Linux tests use temporary commands and never start Docker. The free-port control still reaches the stub.
+- Python 3.12: 29 tests passed in the core and smoke test files. Synthetic evaluation retained 6/6 checks and zero seeded markers in the review and archive. Bash syntax passed. Real container and browser validation remain with CI.

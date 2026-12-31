@@ -7,7 +7,11 @@ if [[ -n "$mode" && "$mode" != "--browser" ]]; then
   exit 2
 fi
 # Native Linux only. Never probe another service already occupying the port.
-if [[ -n "$(ss -H -ltn 'sport = :8765')" ]]; then
+if ! listeners=$(ss -H -ltn 'sport = :8765'); then
+  echo "Cannot check port 8765" >&2
+  exit 1
+fi
+if [[ -n "$listeners" ]]; then
   echo "Port 8765 already in use" >&2
   exit 1
 fi

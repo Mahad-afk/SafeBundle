@@ -8,6 +8,9 @@ import re
 import time
 import zipfile
 
+if not __debug__:
+    raise RuntimeError("HTTP smoke requires assertions. Disable Python optimization.")
+
 ROOT = Path(__file__).resolve().parents[1]
 HOST = "127.0.0.1"
 PORT = 8765
