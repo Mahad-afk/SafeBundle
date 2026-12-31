@@ -57,3 +57,9 @@ Added ASGI trailer completion tracking. A missing, partial, or failed final trai
 - On the PR #7 baseline, a failed socket inspection still reached Docker, and optimized Python silently removed HTTP assertions. Both regressions failed locally before the changes.
 - Abort if the port cannot be inspected or Python disables assertions. Linux tests use temporary commands and never start Docker. The free-port control still reaches the stub.
 - Python 3.12: 29 tests passed in the core and smoke test files. Synthetic evaluation retained 6/6 checks and zero seeded markers in the review and archive. Bash syntax passed. Real container and browser validation remain with CI.
+
+## 2026-12-31 — checked web image recovery
+
+- Rechecked main e4967ec: both exact main workflows 52727009375/52727009378 passed. PR #8 exact head d4324c7 passed workflows 52793655604/52793655663, with no requested reviews or review threads and a clean merge state; merged as 31fffe0. Post-merge core workflow 52904940944 passed; UI workflow 52904940994 was still running at the start of this slice.
+- Acceptance: export the exact scanned web image, refuse changed archive bytes or an existing target tag, restore and check image identity and HTTP smoke in CI; retain only the checked main artifact for one day.
+- Added Linux shell helper, five stub-Docker regression tests, recovery gate and main-only artifact upload. All five new tests and Bash syntax passed locally on Python 3.13.5. Docker is unavailable and GitHub DNS failed locally; real image recovery, complete regression suite and artifact delivery require exact-head CI. No GHCR attempt, public deployment or real-user pilot.

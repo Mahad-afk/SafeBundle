@@ -158,3 +158,17 @@ docker run --rm --network host --read-only --cap-drop ALL \
 Visit http://127.0.0.1:8765. The service retains its hard-coded loopback binding; no port publication, proxy configuration, or external bind is supported. Host networking is intentional to reach the container's unchanged loopback listener from the Linux host browser. It is **not network isolation**: the process shares the host network namespace. Do not use it on a shared/untrusted host or treat it as a network sandbox. For Windows, use the PowerShell native instructions above; Docker Desktop host networking is not validated.
 
 CI builds this separate image, checks non-root UID/GID 10001 and read-only root filesystem, asserts the actual listening address, runs synthetic review/export/verify and the Chromium workflow against it, then scans for critical OS/library vulnerabilities. Test locally on native Linux with `bash scripts/smoke_web_container.sh safebundle-web:local`; add `--browser` after installing the web test requirements and Chromium. The test refuses an already occupied port. The runtime contains no Node toolchain or raw user captures. The Node build-stage tag is mutable and Python transitive web requirements are not hash-locked, so identical rebuilds are not promised. No web registry publication or deployment is part of this change. Stop the container and rebuild an earlier verified revision to roll back; no server-side user state migration is required.
+
+### Web image recovery artifact
+
+The web-container CI job exports the already-smoked and critically scanned image under its exact commit-SHA tag, removes that tag on the disposable CI runner, reloads the archive, checks its image ID and repeats the HTTP smoke. Main retains the checked archive, checksum and image ID as `tested-web-image-SHA` for one day. This is a workflow artifact, not a public registry release. Check the exact run's success and artifact availability before relying on it.
+
+On a trusted, isolated native Linux Docker host, download the desired successful main run's artifact and extract the outer artifact into a new `web-image-export/` directory. Use the helper from the matching source revision, with the full commit SHA:
+
+```sh
+SHA=FULL_COMMIT_SHA
+bash scripts/web_image_artifact.sh restore "safebundle-web:$SHA" web-image-export
+bash scripts/smoke_web_container.sh "safebundle-web:$SHA"
+```
+
+The helper refuses an existing tag rather than replacing it, and checks the archive checksum before loading and the image ID afterward. Use only a trusted CI artifact: its bundled checksum is a consistency check, not an independent signature, and loading an untrusted Docker archive is unsafe. A failed identity check must not be followed by running the image. The artifact has short retention and is not a durable backup. No external registry permission or Docker Desktop support is implied.
