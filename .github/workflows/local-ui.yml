@@ -76,3 +76,18 @@ jobs:
           vuln-type: os,library
           format: table
           version: v0.77.0
+      - name: Recover exact tested web image from archive
+        run: |
+          set -euo pipefail
+          image="safebundle-web:$GITHUB_SHA"
+          bash scripts/web_image_artifact.sh export "$image" web-image-export
+          docker image rm "$image"
+          bash scripts/web_image_artifact.sh restore "$image" web-image-export
+          bash scripts/smoke_web_container.sh "$image"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        with:
+          name: tested-web-image-${{ github.sha }}
+          path: web-image-export/
+          retention-days: 1
+          if-no-files-found: error
